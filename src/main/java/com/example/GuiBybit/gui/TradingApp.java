@@ -2,13 +2,11 @@ package com.example.GuiBybit.gui;
 
 import com.example.GuiBybit.connection.ConnectToBybit;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.PasswordField;
-import javafx.scene.control.TextField;
+import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
@@ -31,17 +29,30 @@ public class TradingApp extends Application {
         // Кнопка Login
         Button loginButton = new Button("Login");
         loginButton.setOnAction(e -> {
-            String apiKey = apiField.getText();
-            String secretKey = secretField.getText();
-            System.out.println("API Key: " + apiKey);
-            System.out.println("Secret Key: " + secretKey);
+            String apiKey = apiField.getText().trim();
+            String secretKey = secretField.getText().trim();
 
+            if (apiKey.isEmpty() || secretKey.isEmpty()) {
+                showAlert("Ошибка", "Введите оба ключа!");
+                return;
+            }
 
+            // Показать экран загрузки
+            showLoadingScreen(primaryStage);
 
-            ConnectToBybit connection = new ConnectToBybit(apiKey, secretKey);
-            connection.start();
+            // Подключение в отдельном потоке, чтобы не завис GUI
+            new Thread(() -> {
+                try {
+                    ConnectToBybit connection = new ConnectToBybit(apiKey, secretKey);
+                    connection.start();
 
-            // Здесь можно вызвать метод для подключения к Bybit
+                    // Когда подключение успешно, можно показать основное окно
+                    Platform.runLater(() -> showMainScreen(primaryStage));
+
+                } catch (Exception ex) {
+                    Platform.runLater(() -> showAlert("Ошибка", "Не удалось подключиться к Bybit:\n" + ex.getMessage()));
+                }
+            }).start();
         });
 
         // Размещение элементов в GridPane
@@ -57,11 +68,41 @@ public class TradingApp extends Application {
         grid.add(secretField, 1, 1);
 
         // VBox для кнопки Login
-        VBox vbox = new VBox(10, grid, loginButton);
+        VBox vbox = new VBox(15, grid, loginButton);
         vbox.setAlignment(Pos.CENTER);
 
-        Scene scene = new Scene(vbox, 400, 200);
+        Scene scene = new Scene(vbox, 400, 220);
         primaryStage.setScene(scene);
         primaryStage.show();
+    }
+
+    /** Показывает окно загрузки */
+    private void showLoadingScreen(Stage stage) {
+        Label loadingLabel = new Label("Подключение к Bybit, подождите...");
+        ProgressIndicator progress = new ProgressIndicator();
+        VBox vbox = new VBox(15, loadingLabel, progress);
+        vbox.setAlignment(Pos.CENTER);
+        vbox.setPadding(new Insets(30));
+
+        stage.setScene(new Scene(vbox, 300, 150));
+    }
+
+    /** Показывает главное окно после успешного входа */
+    private void showMainScreen(Stage stage) {
+        Label welcome = new Label("✅ Подключено к Bybit Testnet!");
+        VBox vbox = new VBox(15, welcome);
+        vbox.setAlignment(Pos.CENTER);
+        vbox.setPadding(new Insets(30));
+
+        stage.setScene(new Scene(vbox, 400, 200));
+    }
+
+    /** Всплывающее сообщение об ошибке */
+    private void showAlert(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        alert.showAndWait();
     }
 }
