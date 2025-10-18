@@ -1,0 +1,248 @@
+package com.example.GuiBybit.connection;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.commons.codec.binary.Hex;
+import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.enums.ReadyState;
+import org.java_websocket.handshake.ServerHandshake;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+
+public class ConnectToBybit {
+
+    private static final Logger log = LoggerFactory.getLogger("MyGridBotApplication");
+
+
+    private WebSocketClient privateWS;
+    private WebSocketClient tradeWS;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private long tradeReconnectDelay = 1000;
+    private long privateReconnectDelay = 1000;
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+    private volatile boolean privateDisconnectedNotified = false;
+    private volatile boolean tradeDisconnectedNotified = false;
+    private final long MAX_RECONNECT_DELAY_MS = 8000;
+
+
+    private final String apiKey;
+    private final String apiSecret;
+
+    public ConnectToBybit(String apiKey, String apiSecret) {
+        this.apiKey = apiKey;
+        this.apiSecret = apiSecret;
+    }
+
+    public void start() {
+        connectTrade();
+//        connectPrivate();
+    }
+
+    /**
+     * ====================== TRADE WS ======================
+     **/
+    private void connectTrade() {
+        try {
+            URI uri = new URI("wss://stream-testnet.bybit.com/v5/trade");
+            tradeWS = createWebSocket(uri, "[TRADE]",
+                    () -> {
+                        sendAuth(tradeWS);
+                        try {
+                            onTradeReady();
+                        } catch (Exception e) {
+                            throw new RuntimeException(e);
+                        }
+                    },
+                    this::reconnectTradeWithDelay,
+                    this::handleTradeMessage
+            );
+//            tradeWS.connect();
+            tradeWS.connect();
+        } catch (Exception e) {
+            System.out.println("[TRADE] Error while creating WS: " + e.getMessage());
+            reconnectTradeWithDelay();
+        }
+    }
+
+    private void onTradeReady() throws Exception {
+        System.out.println("[TRADE] Connection is ready, you can set the grid");
+//        // ⚡ Берём значения из Spring properties
+//        String symbol = gridProps.getSymbol();
+//        double qty = gridProps.getQty();
+//        double step = gridProps.getStep();
+//        double minPrice = gridProps.getMinPrice();
+//        double maxPrice = gridProps.getMaxPrice();
+//        try {
+//            // ✅ Проверка параметров
+//            validateGridParameters(minPrice, maxPrice, step, qty);
+//
+//        } catch (Exception e) {
+//            // Логируем и выходим
+//            log.error("❌ {}", e.getMessage());
+//            //доработать Exception может отработать в другом методе
+//            notifier.sendMessage("❌ Error checking grid parameters:");
+//            System.err.println("❌ " + e.getMessage());
+//            System.exit(1);
+//        }
+//        //        логика при старте
+//        orderChecker.processingOnStart(tradeWS, qty, symbol, minPrice, maxPrice, step);
+
+    }
+
+    private void handleTradeMessage(String message) {
+        try {
+            JsonNode root = objectMapper.readTree(message);
+
+            // Pong
+            if (message.contains("\"op\":\"pong\"")) {
+                System.out.println("[TRADE] ✔️ Pong " + message);
+                return;
+            }
+
+            // Ответ на создание ордера
+            if (root.has("op") && "order.create".equals(root.path("op").asText())) {
+                String reqId = root.path("reqId").asText();
+                int retCode = root.path("retCode").asInt();
+                String retMsg = root.path("retMsg").asText();
+
+                if (retCode == 0) {
+                    System.out.println("✅ Order successfully created (reqId=" + reqId + ")");
+                } else {
+                    System.out.println("❌ Error while creating order (reqId=" + reqId + "): " + retMsg);
+                }
+                return;
+            }
+
+            // Остальные ответы (логируем всё)
+            System.out.println("[TRADE] Message: " + message);
+
+        } catch (Exception e) {
+            System.out.println("[TRADE] ⚠️ Error while processing the message: " + e.getMessage());
+            System.out.println("[TRADE] RAW: " + message);
+        }
+    }
+
+    private void reconnectTradeWithDelay() {
+        System.out.println("[TRADE] Reconnecting in " + tradeReconnectDelay + " ms");
+        scheduler.schedule(this::connectTrade, tradeReconnectDelay, TimeUnit.MILLISECONDS);
+        tradeReconnectDelay = Math.min(tradeReconnectDelay * 2, MAX_RECONNECT_DELAY_MS);
+    }
+
+
+
+    /**
+     * ====================== ОБЩИЙ МЕТОД СОЗДАНИЯ WS ======================
+     **/
+    private WebSocketClient createWebSocket(URI uri, String tag,
+                                            Runnable onOpenAction,
+                                            Runnable onReconnect,
+                                            java.util.function.Consumer<String> onMessageHandler) {
+        return new WebSocketClient(uri) {
+            @Override
+            public void onOpen(ServerHandshake handshake) {
+                System.out.println(tag + " Connected.");
+                if (tag.equals("[PRIVATE]")) {
+                    privateReconnectDelay = 1000;
+                    privateDisconnectedNotified = false; // 🔄 сброс
+                }
+                if (tag.equals("[TRADE]")) {
+                    tradeReconnectDelay = 1000;
+                    tradeDisconnectedNotified = false; // 🔄 сброс
+                }
+                onOpenAction.run();
+                startPing(this, tag);
+            }
+
+            @Override
+            public void onMessage(String message) {
+                if (message.contains("\"op\":\"auth\"")) {
+                    if (message.contains("\"retCode\":0") || message.contains("\"success\":true")) {
+                        System.out.println("✅ Authenticated successfully " + tag);
+                        log.info("{} AUTH_SUCCESS", tag);
+                    } else {
+                        System.out.println("❌ Authentication failed " + tag);
+                        log.info("{} AUTH_FAILED", tag);
+//                        Тут доделаем телеграм
+//                        notifier.sendMessage("❌ Authentication failure: " + tag);
+                        System.exit(1);
+                    }
+                }
+                onMessageHandler.accept(message);
+            }
+
+            @Override
+            public void onClose(int code, String reason, boolean remote) {
+                System.out.println(tag + " Closed: " + reason);
+
+                if (tag.equals("[PRIVATE]") && !privateDisconnectedNotified) {
+                    log.warn("⚠️ [PRIVATE] Network problems!");
+                    privateDisconnectedNotified = true;
+                }
+                if (tag.equals("[TRADE]") && !tradeDisconnectedNotified) {
+                    log.warn("⚠️ [TRADE] Network problems!");
+                    tradeDisconnectedNotified = true;
+                }
+
+                onReconnect.run();
+            }
+
+            @Override
+            public void onError(Exception e) {
+                System.out.println(tag + " Error: " + e.getMessage());
+            }
+        };
+    }
+
+    /**
+     * ====================== АУТЕНТИФИКАЦИЯ ======================
+     **/
+    private void sendAuth(WebSocketClient ws) {
+        long expires = Instant.now().toEpochMilli() + 10000;
+        String payload = "GET/realtime" + expires;
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(apiSecret.getBytes(), "HmacSHA256"));
+            byte[] hmacSha256 = mac.doFinal(payload.getBytes());
+
+            var args = List.of(apiKey, expires, Hex.encodeHexString(hmacSha256));
+            var authMap = Map.of("req_id", UUID.randomUUID().toString(), "op", "auth", "args", args);
+
+            String json = objectMapper.writeValueAsString(authMap);
+            ws.send(json);
+            System.out.println("Auth sent: " + json);
+        } catch (Exception e) {
+            System.out.println("Auth error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * ====================== ПИНГ ======================
+     **/
+    private void startPing(WebSocketClient ws, String tag) {
+        ScheduledExecutorService pingExecutor = Executors.newSingleThreadScheduledExecutor();
+        pingExecutor.scheduleAtFixedRate(() -> {
+            if (ws.getReadyState() == ReadyState.OPEN) {
+                ws.send("{\"op\":\"ping\"}");
+                System.out.println(tag + " Ping sent");
+            }
+        }, 0, 20, TimeUnit.SECONDS);
+    }
+
+
+}
