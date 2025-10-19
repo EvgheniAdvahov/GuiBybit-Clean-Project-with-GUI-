@@ -47,8 +47,11 @@ public class TradingApp extends Application {
 
             new Thread(() -> {
                 ConnectToBybit connection = new ConnectToBybit(apiKey, secretKey, new ConnectionListener() {
+                    private boolean authenticated = false; // ✅ добавляем флаг
+
                     @Override
                     public void onConnected() {
+                        authenticated = true; // ✅ успешная авторизация
                         if (!mainScreenShown) {
                             mainScreenShown = true;
                             Platform.runLater(() -> showMainScreen(primaryStage));
@@ -60,7 +63,7 @@ public class TradingApp extends Application {
                     @Override
                     public void onAuthFailed(String errorMessage) {
                         Platform.runLater(() -> {
-                            showLoginScreen(primaryStage, apiField, secretField); // ✅ возвращаем форму логина
+                            showLoginScreen(primaryStage, apiField, secretField);
                             updateStatus("❌ Ошибка авторизации: " + errorMessage);
                         });
                     }
@@ -68,14 +71,21 @@ public class TradingApp extends Application {
                     @Override
                     public void onError(String errorMessage) {
                         Platform.runLater(() -> {
-                            showLoginScreen(primaryStage, apiField, secretField);
-                            updateStatus("🔴 Ошибка соединения: " + errorMessage);
+                            if (authenticated) {
+                                // ⚠️ если соединение потеряно после успешного входа
+                                updateStatus("🟡 Потеряно соединение, переподключение...");
+                            } else {
+                                // ❌ если даже не успели авторизоваться
+                                showLoginScreen(primaryStage, apiField, secretField);
+                                updateStatus("🔴 Ошибка соединения: " + errorMessage);
+                            }
                         });
                     }
                 });
 
                 connection.start();
             }).start();
+
         });
 
         // Размещение элементов в GridPane
