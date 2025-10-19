@@ -26,6 +26,9 @@ import java.util.concurrent.TimeUnit;
 public class ConnectToBybit {
 
 
+    private boolean isTradeAuthenticated = false; // ✅ добавили флаг
+    private boolean isPrivateAuthenticated = false; // ✅ добавили флаг
+
     private long lastPingTime = 0;
 
     private static final Logger log = LoggerFactory.getLogger("MyGridBotApplication");
@@ -138,11 +141,13 @@ public class ConnectToBybit {
                 System.out.println(tag + " Connected.");
                 if (tag.equals("[PRIVATE]")) {
                     privateReconnectDelay = 1000;
-                    privateDisconnectedNotified = false; // 🔄 сброс
+                    privateDisconnectedNotified = false;
+                    isPrivateAuthenticated = false; // ❗ сбрасываем при новом подключении
                 }
                 if (tag.equals("[TRADE]")) {
                     tradeReconnectDelay = 1000;
-                    tradeDisconnectedNotified = false; // 🔄 сброс
+                    tradeDisconnectedNotified = false;
+                    isTradeAuthenticated = false; // ❗ сбрасываем при новом подключении
                 }
                 onOpenAction.run();
                 startPing(this, tag);
@@ -154,11 +159,16 @@ public class ConnectToBybit {
                     if (message.contains("\"retCode\":0") || message.contains("\"success\":true")) {
                         System.out.println("✅ Authenticated successfully " + tag);
                         log.info("{} AUTH_SUCCESS", tag);
+
+                        if (tag.equals("[TRADE]")) isTradeAuthenticated = true;
+                        if (tag.equals("[PRIVATE]")) isPrivateAuthenticated = true;
+
                         if (listener != null) listener.onConnected();
                     } else {
                         System.out.println("❌ Authentication failed " + tag);
                         log.info("{} AUTH_FAILED", tag);
                         if (listener != null) listener.onAuthFailed("Неверный API Key или Secret Key");
+                        // ❌ закрываем соединение, НО не пытаемся переподключиться
                         this.close();
 //                        Тут доделаем телеграм
 //                        notifier.sendMessage("❌ Authentication failure: " + tag);
@@ -173,16 +183,27 @@ public class ConnectToBybit {
             public void onClose(int code, String reason, boolean remote) {
                 System.out.println(tag + " Closed: " + reason);
 
-                if (tag.equals("[PRIVATE]") && !privateDisconnectedNotified) {
+                if (tag.equals("[PRIVATE]")) {
                     log.warn("⚠️ [PRIVATE] Network problems!");
                     privateDisconnectedNotified = true;
+
+                    if (isPrivateAuthenticated) {
+                        onReconnect.run();
+                    } else {
+                        System.out.println("[PRIVATE] ❌ No reconnect — authentication failed earlier.");
+                    }
                 }
-                if (tag.equals("[TRADE]") && !tradeDisconnectedNotified) {
+                if (tag.equals("[TRADE]")) {
                     log.warn("⚠️ [TRADE] Network problems!");
                     tradeDisconnectedNotified = true;
-                }
 
-                onReconnect.run();
+                    // ✅ переподключаемся только если ранее была успешная авторизация
+                    if (isTradeAuthenticated) {
+                        onReconnect.run();
+                    } else {
+                        System.out.println("[TRADE] ❌ No reconnect — authentication failed earlier.");
+                    }
+                }
             }
 
             @Override
