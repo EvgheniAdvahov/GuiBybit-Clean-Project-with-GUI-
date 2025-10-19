@@ -14,6 +14,11 @@ import javafx.stage.Stage;
 
 public class TradingApp extends Application {
 
+    private boolean mainScreenShown = false;
+    private Label statusLabel;
+    private Scene loginScene; // ✅ сохраняем сцену логина
+
+
     @Override
     public void start(Stage primaryStage) {
         primaryStage.setTitle("Bybit Trading App");
@@ -34,7 +39,7 @@ public class TradingApp extends Application {
             String secretKey = secretField.getText().trim();
 
             if (apiKey.isEmpty() || secretKey.isEmpty()) {
-                showAlert("Ошибка", "Введите оба ключа!");
+                updateStatus("⚠️ Введите оба ключа!");
                 return;
             }
 
@@ -44,19 +49,28 @@ public class TradingApp extends Application {
                 ConnectToBybit connection = new ConnectToBybit(apiKey, secretKey, new ConnectionListener() {
                     @Override
                     public void onConnected() {
-                        Platform.runLater(() -> showMainScreen(primaryStage));
+                        if (!mainScreenShown) {
+                            mainScreenShown = true;
+                            Platform.runLater(() -> showMainScreen(primaryStage));
+                        } else {
+                            Platform.runLater(() -> updateStatus("🔄 Переподключение выполнено"));
+                        }
                     }
 
                     @Override
                     public void onAuthFailed(String errorMessage) {
-                        Platform.runLater(() -> showAlert("Ошибка авторизации", errorMessage));
-                        Platform.runLater(() -> start(primaryStage)); // возвращаем обратно на логин
+                        Platform.runLater(() -> {
+                            showLoginScreen(primaryStage, apiField, secretField); // ✅ возвращаем форму логина
+                            updateStatus("❌ Ошибка авторизации: " + errorMessage);
+                        });
                     }
 
                     @Override
                     public void onError(String errorMessage) {
-                        Platform.runLater(() -> showAlert("Ошибка", errorMessage));
-                        Platform.runLater(() -> start(primaryStage));
+                        Platform.runLater(() -> {
+                            showLoginScreen(primaryStage, apiField, secretField);
+                            updateStatus("🔴 Ошибка соединения: " + errorMessage);
+                        });
                     }
                 });
 
@@ -76,13 +90,25 @@ public class TradingApp extends Application {
         grid.add(secretLabel, 0, 1);
         grid.add(secretField, 1, 1);
 
-        // VBox для кнопки Login
-        VBox vbox = new VBox(15, grid, loginButton);
-        vbox.setAlignment(Pos.CENTER);
+        // Label для отображения статуса соединения
+        statusLabel = new Label("Введите ключи и нажмите Login");
+        statusLabel.setWrapText(true);
 
-        Scene scene = new Scene(vbox, 400, 220);
-        primaryStage.setScene(scene);
+        // VBox для кнопки Login и статуса
+        VBox vbox = new VBox(15, grid, loginButton, statusLabel);
+        vbox.setAlignment(Pos.CENTER);
+        vbox.setPadding(new Insets(20));
+
+        loginScene = new Scene(vbox, 450, 250);
+        primaryStage.setScene(loginScene);
         primaryStage.show();
+    }
+
+    /** Показывает форму логина повторно (например после ошибки авторизации) */
+    private void showLoginScreen(Stage stage, TextField apiField, PasswordField secretField) {
+        stage.setScene(loginScene);
+        apiField.clear();
+        secretField.clear();
     }
 
     /** Показывает окно загрузки */
@@ -93,26 +119,27 @@ public class TradingApp extends Application {
         vbox.setAlignment(Pos.CENTER);
         vbox.setPadding(new Insets(30));
 
-        stage.setScene(new Scene(vbox, 300, 150));
+        stage.setScene(new Scene(vbox, 350, 150));
     }
 
     /** Показывает главное окно после успешного входа */
     private void showMainScreen(Stage stage) {
         Label welcome = new Label("✅ Подключено к Bybit Testnet!");
-        VBox vbox = new VBox(15, welcome);
+        statusLabel = new Label("✅ Статус: Подключено");
+        statusLabel.setWrapText(true);
+
+        VBox vbox = new VBox(15, welcome, statusLabel);
         vbox.setAlignment(Pos.CENTER);
         vbox.setPadding(new Insets(30));
 
-        stage.setScene(new Scene(vbox, 400, 200));
+        stage.setScene(new Scene(vbox, 450, 200));
     }
 
-    /** Всплывающее сообщение об ошибке */
-    private void showAlert(String title, String message) {
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle(title);
-        alert.setHeaderText(null);
-        alert.setContentText(message);
-        alert.showAndWait();
+    /** Обновляет статус соединения */
+    private void updateStatus(String message) {
+        if (statusLabel != null) {
+            statusLabel.setText(message);
+        }
     }
 }
 
