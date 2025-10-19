@@ -12,11 +12,16 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
+import java.io.*;
+
 public class TradingApp extends Application {
 
     private boolean mainScreenShown = false;
     private Label statusLabel;
     private Scene loginScene; // ✅ сохраняем сцену логина
+
+    // 📁 Путь к файлу в папке "data"
+    private static final File CONFIG_FILE = new File("data/bybit_keys.properties");
 
 
     @Override
@@ -31,6 +36,11 @@ public class TradingApp extends Application {
         Label secretLabel = new Label("Secret Key:");
         PasswordField secretField = new PasswordField();
         secretField.setPromptText("Введите ваш Secret Key");
+
+        // 🟢 Загружаем ключи при старте
+        String[] keys = loadKeys();
+        apiField.setText(keys[0]);
+        secretField.setText(keys[1]);
 
         // Кнопка Login
         Button loginButton = new Button("Login");
@@ -53,6 +63,8 @@ public class TradingApp extends Application {
                     public void onConnected() {
                         authenticated = true; // ✅ успешная авторизация
                         if (!mainScreenShown) {
+                            // 🟢 Сохраняем ключи при успешном подключении
+                            saveKeys(apiKey, secretKey);
                             mainScreenShown = true;
                             Platform.runLater(() -> showMainScreen(primaryStage));
                         } else {
@@ -151,5 +163,41 @@ public class TradingApp extends Application {
             statusLabel.setText(message);
         }
     }
+
+    /** 🔹 Сохраняет API и Secret Key в файл */
+    private void saveKeys(String apiKey, String secretKey) {
+        try {
+            // Если папки data нет — создаём
+            File parentDir = CONFIG_FILE.getParentFile();
+            if (!parentDir.exists()) parentDir.mkdirs();
+
+            try (FileWriter writer = new FileWriter(CONFIG_FILE)) {
+                writer.write("api=" + apiKey + "\n");
+                writer.write("secret=" + secretKey + "\n");
+            }
+            System.out.println("✅ Ключи сохранены в " + CONFIG_FILE.getAbsolutePath());
+        } catch (IOException e) {
+            System.err.println("Не удалось сохранить ключи: " + e.getMessage());
+        }
+    }
+
+    /** 🔹 Загружает API и Secret Key из файла */
+    private String[] loadKeys() {
+        if (!CONFIG_FILE.exists()) return new String[]{"", ""};
+        try (BufferedReader reader = new BufferedReader(new FileReader(CONFIG_FILE))) {
+            String api = "", secret = "";
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("api=")) api = line.substring(4);
+                else if (line.startsWith("secret=")) secret = line.substring(7);
+            }
+            System.out.println("🔹 Ключи загружены из " + CONFIG_FILE.getAbsolutePath());
+            return new String[]{api, secret};
+        } catch (IOException e) {
+            return new String[]{"", ""};
+        }
+    }
+
+
 }
 
