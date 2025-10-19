@@ -1,5 +1,6 @@
 package com.example.GuiBybit.connection;
 
+import com.alibaba.fastjson.JSON;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +16,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -59,8 +61,94 @@ public class ConnectToBybit {
 
     public void start() {
         connectTrade();
-//        connectPrivate();
+        connectPrivate();
     }
+
+    /**
+     * ====================== PRIVATE WS ======================
+     **/
+    private void connectPrivate() {
+        try {
+            URI uri = new URI("wss://stream-testnet.bybit.com/v5/private");
+            privateWS = createWebSocket(uri, "[PRIVATE]",
+                    () -> {
+                        sendAuth(privateWS);
+                        subscribePrivateChannels(privateWS);
+                    },
+                    this::reconnectPrivateWithDelay,
+                    this::handlePrivateMessage
+            );
+            privateWS.connect();
+        } catch (Exception e) {
+            System.out.println("[PRIVATE] Error while creating WS: " + e.getMessage());
+            reconnectPrivateWithDelay();
+        }
+    }
+
+    private void subscribePrivateChannels(WebSocketClient ws) {
+        if (ws != null && ws.getReadyState() == ReadyState.OPEN) {
+            // Подписка на ордера
+            Map<String, Object> subOrder = new HashMap<>();
+            subOrder.put("req_id", UUID.randomUUID().toString());
+            subOrder.put("op", "subscribe");
+            subOrder.put("args", new String[]{"order"});
+            ws.send(JSON.toJSONString(subOrder));
+            System.out.println("[PRIVATE] 📡 Subscription to the order has been sent");
+
+            // Подписка на исполнения
+            Map<String, Object> subExec = new HashMap<>();
+            subExec.put("req_id", UUID.randomUUID().toString());
+            subExec.put("op", "subscribe");
+            subExec.put("args", new String[]{"execution"});
+            ws.send(JSON.toJSONString(subExec));
+            System.out.println("[PRIVATE] 📡 Subscription to execution has been sent");
+        } else {
+            System.out.println("[PRIVATE] ⚠️ WebSocket is not ready for subscription");
+        }
+    }
+
+    private void handlePrivateMessage(String message) {
+
+        try {
+            JsonNode root = objectMapper.readTree(message);
+
+            // Пропускаем технические сообщения и игнорируем ответ auth
+            if (message.contains("\"op\":\"subscribe\"") ||
+                    (root.has("op") && root.get("op").asText().equals("auth"))) {
+                return;
+            }
+            if (message.contains("\"op\":\"pong\"")) {
+                System.out.println("[PRIVATE] ✔️ Pong " + message);
+                return;
+            }
+
+            // Проверяем наличие topic
+            String topic = root.path("topic").asText("");
+
+            switch (topic) {
+                case "order":
+//                    handleOrder(root);
+                    break;
+                default:
+                    if (topic.startsWith("execution")) {
+//                        handleExecution(root);
+                    } else {
+                        log.warn("UNKNOWN_TOPIC | {}", message);
+                    }
+            }
+
+        } catch (Exception e) {
+            log.error(" | ERROR | {}", e.getMessage());
+        }
+    }
+
+    private void reconnectPrivateWithDelay() {
+        System.out.println("[PRIVATE] Reconnecting in " + privateReconnectDelay + " ms");
+        scheduler.schedule(this::connectPrivate, privateReconnectDelay, TimeUnit.MILLISECONDS);
+        privateReconnectDelay = Math.min(privateReconnectDelay * 2, MAX_RECONNECT_DELAY_MS);
+    }
+
+
 
     /**
      * ====================== TRADE WS ======================
