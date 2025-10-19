@@ -1,6 +1,7 @@
 package com.example.GuiBybit.gui;
 
 import com.example.GuiBybit.connection.ConnectToBybit;
+import com.example.GuiBybit.connection.ConnectionListener;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -37,21 +38,29 @@ public class TradingApp extends Application {
                 return;
             }
 
-            // Показать экран загрузки
             showLoadingScreen(primaryStage);
 
-            // Подключение в отдельном потоке, чтобы не завис GUI
             new Thread(() -> {
-                try {
-                    ConnectToBybit connection = new ConnectToBybit(apiKey, secretKey);
-                    connection.start();
+                ConnectToBybit connection = new ConnectToBybit(apiKey, secretKey, new ConnectionListener() {
+                    @Override
+                    public void onConnected() {
+                        Platform.runLater(() -> showMainScreen(primaryStage));
+                    }
 
-                    // Когда подключение успешно, можно показать основное окно
-                    Platform.runLater(() -> showMainScreen(primaryStage));
+                    @Override
+                    public void onAuthFailed(String errorMessage) {
+                        Platform.runLater(() -> showAlert("Ошибка авторизации", errorMessage));
+                        Platform.runLater(() -> start(primaryStage)); // возвращаем обратно на логин
+                    }
 
-                } catch (Exception ex) {
-                    Platform.runLater(() -> showAlert("Ошибка", "Не удалось подключиться к Bybit:\n" + ex.getMessage()));
-                }
+                    @Override
+                    public void onError(String errorMessage) {
+                        Platform.runLater(() -> showAlert("Ошибка", errorMessage));
+                        Platform.runLater(() -> start(primaryStage));
+                    }
+                });
+
+                connection.start();
             }).start();
         });
 
@@ -106,3 +115,4 @@ public class TradingApp extends Application {
         alert.showAndWait();
     }
 }
+

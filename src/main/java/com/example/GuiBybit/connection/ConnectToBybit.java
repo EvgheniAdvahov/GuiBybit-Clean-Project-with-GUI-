@@ -25,6 +25,9 @@ import java.util.concurrent.TimeUnit;
 
 public class ConnectToBybit {
 
+
+    private long lastPingTime = 0;
+
     private static final Logger log = LoggerFactory.getLogger("MyGridBotApplication");
 
 
@@ -43,10 +46,12 @@ public class ConnectToBybit {
 
     private final String apiKey;
     private final String apiSecret;
+    private final ConnectionListener listener;
 
-    public ConnectToBybit(String apiKey, String apiSecret) {
+    public ConnectToBybit(String apiKey, String apiSecret, ConnectionListener listener) {
         this.apiKey = apiKey;
         this.apiSecret = apiSecret;
+        this.listener = listener;
     }
 
     public void start() {
@@ -61,18 +66,10 @@ public class ConnectToBybit {
         try {
             URI uri = new URI("wss://stream-testnet.bybit.com/v5/trade");
             tradeWS = createWebSocket(uri, "[TRADE]",
-                    () -> {
-                        sendAuth(tradeWS);
-                        try {
-                            onTradeReady();
-                        } catch (Exception e) {
-                            throw new RuntimeException(e);
-                        }
-                    },
+                    () -> sendAuth(tradeWS),
                     this::reconnectTradeWithDelay,
                     this::handleTradeMessage
             );
-//            tradeWS.connect();
             tradeWS.connect();
         } catch (Exception e) {
             System.out.println("[TRADE] Error while creating WS: " + e.getMessage());
@@ -108,33 +105,15 @@ public class ConnectToBybit {
     private void handleTradeMessage(String message) {
         try {
             JsonNode root = objectMapper.readTree(message);
-
-            // Pong
             if (message.contains("\"op\":\"pong\"")) {
-                System.out.println("[TRADE] ✔️ Pong " + message);
+                long latency = System.currentTimeMillis() - lastPingTime;
+                System.out.println("✅ Pong received (" + latency + " ms)");
+                System.out.println("↳ Raw: " + message);
                 return;
             }
-
-            // Ответ на создание ордера
-            if (root.has("op") && "order.create".equals(root.path("op").asText())) {
-                String reqId = root.path("reqId").asText();
-                int retCode = root.path("retCode").asInt();
-                String retMsg = root.path("retMsg").asText();
-
-                if (retCode == 0) {
-                    System.out.println("✅ Order successfully created (reqId=" + reqId + ")");
-                } else {
-                    System.out.println("❌ Error while creating order (reqId=" + reqId + "): " + retMsg);
-                }
-                return;
-            }
-
-            // Остальные ответы (логируем всё)
             System.out.println("[TRADE] Message: " + message);
-
         } catch (Exception e) {
-            System.out.println("[TRADE] ⚠️ Error while processing the message: " + e.getMessage());
-            System.out.println("[TRADE] RAW: " + message);
+            System.out.println("[TRADE] ⚠️ Error: " + e.getMessage());
         }
     }
 
@@ -175,13 +154,17 @@ public class ConnectToBybit {
                     if (message.contains("\"retCode\":0") || message.contains("\"success\":true")) {
                         System.out.println("✅ Authenticated successfully " + tag);
                         log.info("{} AUTH_SUCCESS", tag);
+                        if (listener != null) listener.onConnected();
                     } else {
                         System.out.println("❌ Authentication failed " + tag);
                         log.info("{} AUTH_FAILED", tag);
+                        if (listener != null) listener.onAuthFailed("Неверный API Key или Secret Key");
+                        this.close();
 //                        Тут доделаем телеграм
 //                        notifier.sendMessage("❌ Authentication failure: " + tag);
-                        System.exit(1);
+//                        System.exit(1);
                     }
+                    return;
                 }
                 onMessageHandler.accept(message);
             }
@@ -205,6 +188,7 @@ public class ConnectToBybit {
             @Override
             public void onError(Exception e) {
                 System.out.println(tag + " Error: " + e.getMessage());
+                if (listener != null) listener.onError(e.getMessage());
             }
         };
     }
@@ -228,6 +212,7 @@ public class ConnectToBybit {
             System.out.println("Auth sent: " + json);
         } catch (Exception e) {
             System.out.println("Auth error: " + e.getMessage());
+            if (listener != null) listener.onError("Auth error: " + e.getMessage());
         }
     }
 
@@ -238,6 +223,7 @@ public class ConnectToBybit {
         ScheduledExecutorService pingExecutor = Executors.newSingleThreadScheduledExecutor();
         pingExecutor.scheduleAtFixedRate(() -> {
             if (ws.getReadyState() == ReadyState.OPEN) {
+                lastPingTime = System.currentTimeMillis();
                 ws.send("{\"op\":\"ping\"}");
                 System.out.println(tag + " Ping sent");
             }
