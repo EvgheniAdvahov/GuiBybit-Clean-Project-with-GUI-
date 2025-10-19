@@ -31,7 +31,8 @@ public class ConnectToBybit {
     private boolean isTradeAuthenticated = false; // ✅ добавили флаг
     private boolean isPrivateAuthenticated = false; // ✅ добавили флаг
 
-    private long lastPingTime = 0;
+    private long lastPingTimeTrade = 0;
+    private long lastPingTimePrivate = 0;
 
     private static final Logger log = LoggerFactory.getLogger("MyGridBotApplication");
 
@@ -118,7 +119,9 @@ public class ConnectToBybit {
                 return;
             }
             if (message.contains("\"op\":\"pong\"")) {
-                System.out.println("[PRIVATE] ✔️ Pong " + message);
+//                System.out.println("[PRIVATE] ✔️ Pong " + message);
+                long latency = System.currentTimeMillis() - lastPingTimePrivate;
+                System.out.println("✅[PRIVATE] Pong received (" + latency + " ms) "+ message);
                 return;
             }
 
@@ -197,9 +200,8 @@ public class ConnectToBybit {
         try {
             JsonNode root = objectMapper.readTree(message);
             if (message.contains("\"op\":\"pong\"")) {
-                long latency = System.currentTimeMillis() - lastPingTime;
-                System.out.println("✅ Pong received (" + latency + " ms)");
-                System.out.println("↳ Raw: " + message);
+                long latency = System.currentTimeMillis() - lastPingTimeTrade;
+                System.out.println("✅[TRADE] Pong received (" + latency + " ms) "+ message);
                 return;
             }
             System.out.println("[TRADE] Message: " + message);
@@ -329,15 +331,19 @@ public class ConnectToBybit {
      * ====================== ПИНГ ======================
      **/
     private void startPing(WebSocketClient ws, String tag) {
-        ScheduledExecutorService pingExecutor = Executors.newSingleThreadScheduledExecutor();
-        pingExecutor.scheduleAtFixedRate(() -> {
+        scheduler.scheduleAtFixedRate(() -> {
             if (ws.getReadyState() == ReadyState.OPEN) {
-                lastPingTime = System.currentTimeMillis();
+                if (tag.equals("[TRADE]")) {
+                    lastPingTimeTrade = System.currentTimeMillis();
+                } else if (tag.equals("[PRIVATE]")) {
+                    lastPingTimePrivate = System.currentTimeMillis();
+                }
                 ws.send("{\"op\":\"ping\"}");
                 System.out.println(tag + " Ping sent");
             }
         }, 0, 20, TimeUnit.SECONDS);
     }
+
 
 
 }
