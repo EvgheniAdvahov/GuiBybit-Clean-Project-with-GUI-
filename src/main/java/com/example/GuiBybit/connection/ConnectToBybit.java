@@ -1,6 +1,9 @@
 package com.example.GuiBybit.connection;
 
 import com.alibaba.fastjson.JSON;
+import com.example.GuiBybit.Telegram.TelegramBotService;
+import com.example.GuiBybit.gui.TradingApp;
+import com.example.GuiBybit.utils.SpringContextHolder;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 
 public class ConnectToBybit {
 
+    private final TelegramBotService notifier;
 
     private boolean isTradeAuthenticated = false; // ✅ добавили флаг
     private boolean isPrivateAuthenticated = false; // ✅ добавили флаг
@@ -43,14 +47,6 @@ public class ConnectToBybit {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    private long tradeReconnectDelay = 1000;
-    private long privateReconnectDelay = 1000;
-    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
-    private volatile boolean privateDisconnectedNotified = false;
-    private volatile boolean tradeDisconnectedNotified = false;
-    private final long MAX_RECONNECT_DELAY_MS = 8000;
-
-
     private final String apiKey;
     private final String apiSecret;
     private final ConnectionListener listener;
@@ -59,7 +55,19 @@ public class ConnectToBybit {
         this.apiKey = apiKey;
         this.apiSecret = apiSecret;
         this.listener = listener;
+
+        // Получаем Telegram-бота через SpringContextHolder
+        this.notifier = SpringContextHolder.getBean(TelegramBotService.class);
     }
+
+    private long tradeReconnectDelay = 1000;
+    private long privateReconnectDelay = 1000;
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+    private volatile boolean privateDisconnectedNotified = false;
+    private volatile boolean tradeDisconnectedNotified = false;
+    private final long MAX_RECONNECT_DELAY_MS = 8000;
+
+
 
     public void start() {
         connectTrade();
@@ -262,7 +270,7 @@ public class ConnectToBybit {
                         // ❌ закрываем соединение, НО не пытаемся переподключиться
                         this.close();
 //                        Тут доделаем телеграм
-//                        notifier.sendMessage("❌ Authentication failure: " + tag);
+                        notifier.sendMessage("❌ Authentication failure: " + tag);
 //                        System.exit(1);
                     }
                     return;

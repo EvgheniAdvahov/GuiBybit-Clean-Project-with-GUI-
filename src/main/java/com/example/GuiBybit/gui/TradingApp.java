@@ -2,6 +2,8 @@ package com.example.GuiBybit.gui;
 
 import com.example.GuiBybit.connection.ConnectToBybit;
 import com.example.GuiBybit.connection.ConnectionListener;
+import com.example.GuiBybit.service.KeyStorageService;
+import com.example.GuiBybit.utils.SpringContextHolder;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -11,6 +13,7 @@ import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import org.springframework.context.ConfigurableApplicationContext;
 
 import java.io.*;
 
@@ -28,6 +31,8 @@ public class TradingApp extends Application {
     public void start(Stage primaryStage) {
         primaryStage.setTitle("Bybit Trading App");
 
+        KeyStorageService keyStorage = SpringContextHolder.getBean(KeyStorageService.class);
+
         // Поля для ввода API Key и Secret Key
         Label apiLabel = new Label("API Key:");
         TextField apiField = new TextField();
@@ -38,7 +43,7 @@ public class TradingApp extends Application {
         secretField.setPromptText("Введите ваш Secret Key");
 
         // 🟢 Загружаем ключи при старте
-        String[] keys = loadKeys();
+        String[] keys = keyStorage.loadKeys();
         apiField.setText(keys[0]);
         secretField.setText(keys[1]);
 
@@ -64,7 +69,7 @@ public class TradingApp extends Application {
                         authenticated = true; // ✅ успешная авторизация
                         if (!mainScreenShown) {
                             // 🟢 Сохраняем ключи при успешном подключении
-                            saveKeys(apiKey, secretKey);
+                            keyStorage.saveKeys(apiKey, secretKey);
                             mainScreenShown = true;
                             Platform.runLater(() -> showMainScreen(primaryStage));
                         } else {
@@ -163,41 +168,6 @@ public class TradingApp extends Application {
             statusLabel.setText(message);
         }
     }
-
-    /** 🔹 Сохраняет API и Secret Key в файл */
-    private void saveKeys(String apiKey, String secretKey) {
-        try {
-            // Если папки data нет — создаём
-            File parentDir = CONFIG_FILE.getParentFile();
-            if (!parentDir.exists()) parentDir.mkdirs();
-
-            try (FileWriter writer = new FileWriter(CONFIG_FILE)) {
-                writer.write("api=" + apiKey + "\n");
-                writer.write("secret=" + secretKey + "\n");
-            }
-            System.out.println("✅ Ключи сохранены в " + CONFIG_FILE.getAbsolutePath());
-        } catch (IOException e) {
-            System.err.println("Не удалось сохранить ключи: " + e.getMessage());
-        }
-    }
-
-    /** 🔹 Загружает API и Secret Key из файла */
-    private String[] loadKeys() {
-        if (!CONFIG_FILE.exists()) return new String[]{"", ""};
-        try (BufferedReader reader = new BufferedReader(new FileReader(CONFIG_FILE))) {
-            String api = "", secret = "";
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("api=")) api = line.substring(4);
-                else if (line.startsWith("secret=")) secret = line.substring(7);
-            }
-            System.out.println("🔹 Ключи загружены из " + CONFIG_FILE.getAbsolutePath());
-            return new String[]{api, secret};
-        } catch (IOException e) {
-            return new String[]{"", ""};
-        }
-    }
-
 
 }
 
