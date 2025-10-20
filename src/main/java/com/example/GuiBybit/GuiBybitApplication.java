@@ -4,10 +4,8 @@ package com.example.GuiBybit;
 import com.example.GuiBybit.Telegram.TelegramBotService;
 import com.example.GuiBybit.gui.TradingApp;
 import com.example.GuiBybit.utils.SpringContextHolder;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.context.ConfigurableApplicationContext;
 
 @SpringBootApplication
 public class GuiBybitApplication {

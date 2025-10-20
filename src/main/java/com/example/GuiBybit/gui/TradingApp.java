@@ -13,19 +13,12 @@ import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
-import org.springframework.context.ConfigurableApplicationContext;
-
-import java.io.*;
 
 public class TradingApp extends Application {
 
     private boolean mainScreenShown = false;
     private Label statusLabel;
     private Scene loginScene; // ✅ сохраняем сцену логина
-
-    // 📁 Путь к файлу в папке "data"
-    private static final File CONFIG_FILE = new File("data/bybit_keys.properties");
-
 
     @Override
     public void start(Stage primaryStage) {
@@ -131,14 +124,18 @@ public class TradingApp extends Application {
         primaryStage.show();
     }
 
-    /** Показывает форму логина повторно (например после ошибки авторизации) */
+    /**
+     * Показывает форму логина повторно (например после ошибки авторизации)
+     */
     private void showLoginScreen(Stage stage, TextField apiField, PasswordField secretField) {
         stage.setScene(loginScene);
         apiField.clear();
         secretField.clear();
     }
 
-    /** Показывает окно загрузки */
+    /**
+     * Показывает окно загрузки
+     */
     private void showLoadingScreen(Stage stage) {
         Label loadingLabel = new Label("Подключение к Bybit, подождите...");
         ProgressIndicator progress = new ProgressIndicator();
@@ -149,7 +146,9 @@ public class TradingApp extends Application {
         stage.setScene(new Scene(vbox, 350, 150));
     }
 
-    /** Показывает главное окно после успешного входа */
+    /**
+     * Показывает главное окно после успешного входа
+     */
     private void showMainScreen(Stage stage) {
         Label welcome = new Label("✅ Подключено к Bybit Testnet!");
         statusLabel = new Label("✅ Статус: Подключено");
@@ -162,7 +161,9 @@ public class TradingApp extends Application {
         stage.setScene(new Scene(vbox, 450, 200));
     }
 
-    /** Обновляет статус соединения */
+    /**
+     * Обновляет статус соединения
+     */
     private void updateStatus(String message) {
         if (statusLabel != null) {
             statusLabel.setText(message);
